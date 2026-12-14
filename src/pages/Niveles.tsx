@@ -220,8 +220,11 @@ export function Niveles() {
     return [...tiers].sort()
   }, [activeLevels])
 
-  const filtered = useMemo(() => {
-    let result = activeLevels.filter(l => searchMatches(searchQuery, l.name))
+  // Lista filtrada a partir de una búsqueda. Se memoiza como función para
+  // poder recalcularla desde el handler del buscador: al escribir se
+  // selecciona automáticamente el primer resultado.
+  const computeFiltered = useMemo(() => (query: string) => {
+    let result = activeLevels.filter(l => searchMatches(query, l.name))
 
     if (selectedNlwTiers.size > 0) {
       result = result.filter(l => l.nlw_tier && selectedNlwTiers.has(l.nlw_tier))
@@ -235,7 +238,9 @@ export function Niveles() {
     if (gddlMax !== '') result = result.filter(l => l.gddl_tier !== null && Math.ceil(l.gddl_tier) <= Number(gddlMax))
 
     return sortLevels(result, sortType, sortDir)
-  }, [activeLevels, searchQuery, sortType, sortDir, selectedNlwTiers, posMin, posMax, edelMin, edelMax, gddlMin, gddlMax])
+  }, [activeLevels, sortType, sortDir, selectedNlwTiers, posMin, posMax, edelMin, edelMax, gddlMin, gddlMax])
+
+  const filtered = useMemo(() => computeFiltered(searchQuery), [computeFiltered, searchQuery])
 
   const grouped = useMemo(() => {
     if (!groupByNlw) return null
@@ -427,6 +432,13 @@ export function Niveles() {
           {renderStat('Canción', level.song !== null ? String(level.song) : 'N/A')}
         </div>
 
+        <div style={{ marginTop: '1rem' }}>
+          <div className="demonlist-stat-label" style={{ marginBottom: '0.25rem' }}>Descripción</div>
+          <p style={{ margin: 0, fontSize: '0.9rem' }}>
+            {details?.description ?? level.description ?? (detailsLoading ? 'Cargando…' : 'N/A')}
+          </p>
+        </div>
+
         {verificationVideo && (
           <div style={{ marginTop: '1rem' }}>
             <div className="demonlist-stat-label" style={{ marginBottom: '0.5rem' }}>Vídeo</div>
@@ -463,13 +475,6 @@ export function Niveles() {
             </div>
           </div>
         )}
-
-        <div style={{ marginTop: '1rem' }}>
-          <div className="demonlist-stat-label" style={{ marginBottom: '0.25rem' }}>Descripción</div>
-          <p style={{ margin: 0, fontSize: '0.9rem' }}>
-            {details?.description ?? level.description ?? (detailsLoading ? 'Cargando…' : 'N/A')}
-          </p>
-        </div>
 
         <div style={{ marginTop: '1.5rem', paddingTop: '1rem', borderTop: '1px solid var(--color-dark-border)' }}>
           <h3 style={{ margin: '0 0 0.5rem', fontSize: '1rem' }}>
@@ -609,7 +614,17 @@ export function Niveles() {
                 className="search-input"
                 placeholder='Buscar nivel... (^empieza | acaba$)'
                 value={searchQuery}
-                onChange={e => setSearchQuery(e.target.value)}
+                onChange={e => {
+                  const value = e.target.value
+                  setSearchQuery(value)
+                  // Al buscar se selecciona el primer resultado: así la ficha
+                  // no se queda en un nivel ajeno a la lista filtrada y al
+                  // quitar la búsqueda no vuelve al nivel anterior.
+                  if (value) {
+                    const first = computeFiltered(value)[0]
+                    if (first) setSelectedId(first.id)
+                  }
+                }}
               />
               <button
                 type="button"
