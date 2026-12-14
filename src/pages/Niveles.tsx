@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { aredlLevelUrl, aredlUserUrl, fetchClanLevelRecords, fetchLevels, fetchPlatformerLevels } from '../api/aredl'
+import { aredlLevelUrl, aredlUserUrl, fetchClanLevelRecords, fetchLevelDetails, fetchLevels, fetchPlatformerLevels } from '../api/aredl'
 import type { ListKey } from '../api/aredl'
 import { ErrorState, LoadingState } from '../components/PageState'
 import { useClan } from '../context/ClanContext'
-import type { ClanLevelRecord, Level } from '../objects'
+import type { ClanLevelRecord, Level, LevelDetails, LevelTag } from '../objects'
 import { MOBILE_SYMBOL, VIDEO_SYMBOL, formatPoints, formatRecordDate } from '../utils/format'
 
 const formatEdelEnjoyment = (value: number | null | undefined) => {
@@ -64,6 +64,40 @@ function searchMatches(query: string, name: string): boolean {
   return n.includes(q)
 }
 
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+// El listado trae las tags como UUIDs y el detalle ya las trae resueltas con
+// nombre. Cualquier UUID que se cuelen (por ejemplo mientras carga el detalle)
+// se descarta para no pintar identificadores en la interfaz.
+const tagName = (tag: LevelTag | string | null | undefined): string | null => {
+  if (!tag) return null
+  const name = typeof tag === 'string' ? tag : tag.name
+  return !name || UUID_PATTERN.test(name) ? null : name
+}
+
+// Convierte una URL de YouTube en su URL de incrustado. Devuelve null para el
+// resto de plataformas que admite la AREDL (Vimeo, Twitch, Medal...), que se
+// muestran como un enlace.
+const youtubeEmbedUrl = (url: string): string | null => {
+  try {
+    const parsed = new URL(url)
+    const host = parsed.hostname.replace(/^(www|m)\./, '')
+    if (host === 'youtu.be') {
+      const id = parsed.pathname.split('/')[1]
+      return id ? `https://www.youtube.com/embed/${id}` : null
+    }
+    if (host !== 'youtube.com') return null
+    if (parsed.pathname.startsWith('/embed/')) return parsed.toString()
+    const shortId = parsed.pathname.startsWith('/shorts/') || parsed.pathname.startsWith('/live/')
+      ? parsed.pathname.split('/')[2]
+      : null
+    const id = parsed.searchParams.get('v') ?? shortId
+    return id ? `https://www.youtube.com/embed/${id}` : null
+  } catch {
+    return null
+  }
+}
+
 const sortLevels = (levels: Level[], sortType: SortType, sortDir: SortDir): Level[] => {
   if (sortType === 'none') return levels
   return [...levels].sort((a, b) => {
@@ -119,10 +153,18 @@ export function Niveles() {
     return counts
   }, [classicProfile.data, platformerProfile.data])
 
-  const [detailRecords, setDetailRecords] = useState<ClanLevelRecord[]>([])
-  const [recordsLoading, setRecordsLoading] = useState(false)
-  const [recordsError, setRecordsError] = useState<string | null>(null)
-  const recordsCache = useRef(new Map<string, ClanLevelRecord[]>())
+  const [recordsCache, setRecordsCache] = useState<Map<string, ClanLevelRecord[]>>(
+    () => new Map(),
+  )
+  const [recordsErrors, setRecordsErrors] = useState<Map<string, string>>(() => new Map())
+  const recordsInFlight = useRef(new Set<string>())
+
+  // Ficha completa de cada nivel (descripción, tags resueltas y vídeo de
+  // verificación): el listado ya no trae esos datos. Se cachea por nivel, igual
+  // que los récords del clan, para no repetir peticiones al cambiar de nivel.
+  const [levelDetailsCache, setLevelDetailsCache] = useState<Map<string, LevelDetails>>(() => new Map())
+  const [levelDetailsErrors, setLevelDetailsErrors] = useState<Map<string, string>>(() => new Map())
+  const levelDetailsInFlight = useRef(new Set<string>())
 
   useEffect(() => {
     const loadLevels = async () => {
@@ -213,45 +255,71 @@ export function Niveles() {
     [filtered, selectedId],
   )
 
+  // Estado derivado de la caché: así no hay que resetear estados al cambiar de
+  // nivel. `recordsLoading` es true mientras no haya datos ni error para la
+  // clave actual.
+  const recordsKey = selected ? `${listKeyForMode(mode)}:${selected.id}` : null
+  const detailRecords = recordsKey ? recordsCache.get(recordsKey) ?? [] : []
+  const recordsError = recordsKey ? recordsErrors.get(recordsKey) ?? null : null
+  const recordsLoading = Boolean(recordsKey && !recordsCache.has(recordsKey) && !recordsError)
+
   // Los récords completos del clan se piden solo para el nivel abierto.
   useEffect(() => {
-    if (!selected) {
-      setDetailRecords([])
-      setRecordsError(null)
-      setRecordsLoading(false)
-      return
-    }
+    if (!selected) return
 
     const cacheKey = `${listKeyForMode(mode)}:${selected.id}`
-    const cached = recordsCache.current.get(cacheKey)
-    if (cached) {
-      setDetailRecords(cached)
-      setRecordsError(null)
-      setRecordsLoading(false)
-      return
-    }
+    if (recordsCache.has(cacheKey) || recordsInFlight.current.has(cacheKey)) return
 
-    let cancelled = false
-    setDetailRecords([])
-    setRecordsError(null)
-    setRecordsLoading(true)
+    recordsInFlight.current.add(cacheKey)
 
     fetchClanLevelRecords(listKeyForMode(mode), selected.id)
       .then(records => {
-        if (cancelled) return
-        recordsCache.current.set(cacheKey, records)
-        setDetailRecords(records)
+        setRecordsCache(previous => {
+          const next = new Map(previous)
+          next.set(cacheKey, records)
+          return next
+        })
       })
       .catch(err => {
-        if (cancelled) return
-        setRecordsError(err instanceof Error ? err.message : 'Error desconocido')
+        setRecordsErrors(previous => {
+          const next = new Map(previous)
+          next.set(cacheKey, err instanceof Error ? err.message : 'Error desconocido')
+          return next
+        })
       })
       .finally(() => {
-        if (!cancelled) setRecordsLoading(false)
+        recordsInFlight.current.delete(cacheKey)
       })
+  }, [mode, selected, recordsCache])
 
-    return () => { cancelled = true }
-  }, [mode, selected])
+  // Descripción, tags con nombre y vídeo de verificación del nivel abierto.
+  useEffect(() => {
+    if (!selected) return
+
+    const cacheKey = `${listKeyForMode(mode)}:${selected.id}`
+    if (levelDetailsCache.has(cacheKey) || levelDetailsInFlight.current.has(cacheKey)) return
+
+    levelDetailsInFlight.current.add(cacheKey)
+
+    fetchLevelDetails(listKeyForMode(mode), selected.id)
+      .then(details => {
+        setLevelDetailsCache(previous => {
+          const next = new Map(previous)
+          next.set(cacheKey, details)
+          return next
+        })
+      })
+      .catch(err => {
+        setLevelDetailsErrors(previous => {
+          const next = new Map(previous)
+          next.set(cacheKey, err instanceof Error ? err.message : 'Error desconocido')
+          return next
+        })
+      })
+      .finally(() => {
+        levelDetailsInFlight.current.delete(cacheKey)
+      })
+  }, [mode, selected, levelDetailsCache])
 
   const toggleNlwTier = (tier: string) => {
     setSelectedNlwTiers(prev => {
@@ -262,7 +330,9 @@ export function Niveles() {
     })
   }
 
+  // Quita todos los filtros: rangos, tiers, agrupación, orden y búsqueda.
   const clearFilters = () => {
+    setSearchQuery('')
     setSelectedNlwTiers(new Set())
     setPosMin('')
     setPosMax('')
@@ -283,7 +353,8 @@ export function Niveles() {
   )
 
   const renderRow = (level: Level) => {
-    const clanRecordCount = clanCounts[`${listKeyForMode(mode)}:${level.id}`] ?? 0
+    const list = listKeyForMode(mode)
+    const clanRecordCount = clanCounts[`${list}:${level.id}`] ?? 0
 
     return (
       <button
@@ -308,7 +379,19 @@ export function Niveles() {
   }
 
   const renderDetail = (level: Level) => {
-    const tags = level.tags.filter((tag): tag is string => Boolean(tag))
+    const list = listKeyForMode(mode)
+    const detailKey = `${list}:${level.id}`
+    const details = levelDetailsCache.get(detailKey) ?? null
+    const detailsLoading = !levelDetailsCache.has(detailKey) && !levelDetailsErrors.has(detailKey)
+    // Las tags del detalle vienen resueltas; si aún no ha llegado se usan las
+    // del listado (descartando los UUIDs que no sean nombres).
+    const tags = (details?.tags ?? level.tags ?? [])
+      .map(tagName)
+      .filter((tag): tag is string => Boolean(tag))
+    const verificationVideo = details?.verifications?.find(
+      verification => verification.video_url && !verification.hide_video,
+    )?.video_url ?? null
+    const videoEmbed = verificationVideo ? youtubeEmbedUrl(verificationVideo) : null
     const sortedRecords = [...detailRecords].sort((a, b) => {
       const dateA = new Date(a.achieved_at ?? a.created_at).getTime()
       const dateB = new Date(b.achieved_at ?? b.created_at).getTime()
@@ -342,8 +425,33 @@ export function Niveles() {
           {renderStat('NLW Tier', level.nlw_tier ?? 'N/A')}
           {renderStat('Two Player', level.two_player ? 'Sí' : 'No')}
           {renderStat('Canción', level.song !== null ? String(level.song) : 'N/A')}
-          {renderStat('Completed by User', level.completed_by_user ? 'Sí' : level.completed_by_user === false ? 'No' : 'N/A')}
         </div>
+
+        {verificationVideo && (
+          <div style={{ marginTop: '1rem' }}>
+            <div className="demonlist-stat-label" style={{ marginBottom: '0.5rem' }}>Vídeo</div>
+            {videoEmbed ? (
+              <div className="demonlist-video">
+                <iframe
+                  src={videoEmbed}
+                  title={`Vídeo de verificación de ${level.name}`}
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                  allowFullScreen
+                />
+              </div>
+            ) : (
+              <a
+                className="demonlist-video-link"
+                href={verificationVideo}
+                target="_blank"
+                rel="noreferrer"
+                title={`Ver el vídeo de ${level.name}`}
+              >
+                ▶ Ver vídeo
+              </a>
+            )}
+          </div>
+        )}
 
         {tags.length > 0 && (
           <div style={{ marginTop: '1rem' }}>
@@ -358,7 +466,9 @@ export function Niveles() {
 
         <div style={{ marginTop: '1rem' }}>
           <div className="demonlist-stat-label" style={{ marginBottom: '0.25rem' }}>Descripción</div>
-          <p style={{ margin: 0, fontSize: '0.9rem' }}>{level.description || 'N/A'}</p>
+          <p style={{ margin: 0, fontSize: '0.9rem' }}>
+            {details?.description ?? level.description ?? (detailsLoading ? 'Cargando…' : 'N/A')}
+          </p>
         </div>
 
         <div style={{ marginTop: '1.5rem', paddingTop: '1rem', borderTop: '1px solid var(--color-dark-border)' }}>
@@ -493,13 +603,25 @@ export function Niveles() {
           </div>
 
           <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.75rem', alignItems: 'stretch' }}>
-            <input
-              type="text"
-              placeholder='Buscar nivel... (^empieza | acaba$)'
-              value={searchQuery}
-              onChange={e => setSearchQuery(e.target.value)}
-              style={{ flex: 1, minWidth: 0, padding: '0.6rem 0.8rem', borderRadius: '6px', border: '1px solid #d1d5db', background: 'white', color: '#111827', fontSize: '0.95rem', boxSizing: 'border-box' }}
-            />
+            <div className="search-field">
+              <input
+                type="text"
+                className="search-input"
+                placeholder='Buscar nivel... (^empieza | acaba$)'
+                value={searchQuery}
+                onChange={e => setSearchQuery(e.target.value)}
+              />
+              <button
+                type="button"
+                className={`search-clear${searchQuery ? ' has-text' : ''}`}
+                onMouseDown={event => event.preventDefault()}
+                onClick={() => setSearchQuery('')}
+                aria-label="Limpiar la búsqueda"
+                title="Limpiar la búsqueda"
+              >
+                ✕
+              </button>
+            </div>
             <button
               onClick={() => setShowFilters(!showFilters)}
               style={{ padding: '0.5rem 1rem', borderRadius: '6px', border: '1px solid #374151', background: showFilters ? '#5865F2' : '#374151', color: 'white', cursor: 'pointer', fontSize: '0.875rem', whiteSpace: 'nowrap' }}
@@ -516,7 +638,7 @@ export function Niveles() {
                   onClick={clearFilters}
                   style={{ padding: '0.3rem 0.8rem', borderRadius: '6px', border: '1px solid #6b7280', background: 'transparent', color: '#d1d5db', cursor: 'pointer', fontSize: '0.8rem' }}
                 >
-                  Limpiar
+                  Quitar filtros
                 </button>
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '1.5rem' }}>

@@ -181,7 +181,7 @@ export function Estadisticas() {
       .slice(0, 10)
   }, [memberCache.data])
 
-  const totalPoints = profile?.rank?.level_points
+  const totalPoints = profile?.rank?.total_points
     ?? members.reduce((sum, member) => sum + member.contributed_points, 0)
   const levelRecords = profile?.records.length ?? 0
   const totalCompletions = profile?.records.reduce((sum, record) => sum + record.completion_count, 0) ?? 0

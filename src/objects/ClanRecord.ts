@@ -48,12 +48,17 @@ export interface ClanInfo {
   updated_at: string
 }
 
-// Posición y puntos del clan dentro de la lista correspondiente.
+// Posición y puntos del clan dentro de la lista correspondiente. La API v2
+// devuelve el `Rank` compartido: `total_points` sustituye al antiguo
+// `level_points` y añade puntos de packs.
 export interface ClanRank {
   rank: number | null
+  raw_rank?: number | null
   extremes_rank: number | null
-  hardest_rank: number | null
-  level_points: number
+  hardest_rank?: number | null
+  country_rank?: number | null
+  total_points?: number | null
+  pack_points?: number | null
   extremes: number
 }
 
