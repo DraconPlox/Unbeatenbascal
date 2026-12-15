@@ -139,6 +139,8 @@ export function Niveles() {
   const [gddlMin, setGddlMin] = useState('')
   const [gddlMax, setGddlMax] = useState('')
   const [showFilters, setShowFilters] = useState(false)
+  // Popup con los récords del clan del nivel abierto.
+  const [recordsOpen, setRecordsOpen] = useState(false)
 
   // Número de récords del clan por nivel, con clave `${list}:${level.id}`.
   // Sale del perfil de clan que carga ClanProvider al abrir la aplicación.
@@ -326,6 +328,21 @@ export function Niveles() {
       })
   }, [mode, selected, levelDetailsCache])
 
+  // El popup de récords se cierra con Escape y bloquea el scroll de fondo.
+  useEffect(() => {
+    if (!recordsOpen) return
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setRecordsOpen(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    document.body.style.overflow = 'hidden'
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      document.body.style.overflow = ''
+    }
+  }, [recordsOpen])
+
   const toggleNlwTier = (tier: string) => {
     setSelectedNlwTiers(prev => {
       const next = new Set(prev)
@@ -405,19 +422,33 @@ export function Niveles() {
 
     return (
       <div className="demonlist-detail">
-        <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.6rem' }}>
-          <span style={{ fontSize: '1.1rem', fontWeight: 700, color: '#c084fc' }}>#{level.position}</span>
-          <h2 style={{ margin: 0, fontSize: '1.5rem' }}>
-            <a
-              className="demonlist-level-link"
-              href={aredlLevelUrl(level.level_id, listKeyForMode(mode))}
-              target="_blank"
-              rel="noreferrer"
-              title={`Ver ${level.name} en la AREDL`}
-            >
-              {level.name}
-            </a>
-          </h2>
+        <div className="demonlist-detail-head">
+          <div className="demonlist-detail-head-title">
+            <span style={{ fontSize: '1.1rem', fontWeight: 700, color: '#c084fc' }}>#{level.position}</span>
+            <h2 style={{ margin: 0, fontSize: '1.5rem' }}>
+              <a
+                className="demonlist-level-link"
+                href={aredlLevelUrl(level.level_id, listKeyForMode(mode))}
+                target="_blank"
+                rel="noreferrer"
+                title={`Ver ${level.name} en la AREDL`}
+              >
+                {level.name}
+              </a>
+            </h2>
+          </div>
+          <button
+            type="button"
+            className="demonlist-records-toggle"
+            onClick={() => setRecordsOpen(true)}
+            title="Ver récords del clan"
+            aria-label="Ver récords del clan"
+          >
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"></path>
+              <line x1="4" y1="22" x2="4" y2="15"></line>
+            </svg>
+          </button>
         </div>
         <p style={{ color: 'var(--color-dark-text-muted)', fontSize: '0.85rem', margin: '0.25rem 0 1rem' }}>
           Level ID: {level.level_id}
@@ -434,7 +465,7 @@ export function Niveles() {
 
         <div style={{ marginTop: '1rem' }}>
           <div className="demonlist-stat-label" style={{ marginBottom: '0.25rem' }}>Descripción</div>
-          <p style={{ margin: 0, fontSize: '0.9rem' }}>
+          <p className="demonlist-description">
             {details?.description ?? level.description ?? (detailsLoading ? 'Cargando…' : 'N/A')}
           </p>
         </div>
@@ -476,66 +507,93 @@ export function Niveles() {
           </div>
         )}
 
-        <div style={{ marginTop: '1.5rem', paddingTop: '1rem', borderTop: '1px solid var(--color-dark-border)' }}>
-          <h3 style={{ margin: '0 0 0.5rem', fontSize: '1rem' }}>
-            Récords del clan {recordsLoading ? '' : `(${detailRecords.length})`}
-          </h3>
-          {recordsLoading ? (
-            <p className="demonlist-records-hint">Cargando récords del clan...</p>
-          ) : recordsError ? (
-            <p className="demonlist-records-hint demonlist-records-hint-error">
-              No se pudieron cargar los récords del clan.
-            </p>
-          ) : sortedRecords.length === 0 ? (
-            <p className="demonlist-records-hint">
-              Ningún miembro del clan ha completado este nivel.
-            </p>
-          ) : (
-            <ul className="demonlist-records-list">
-              {sortedRecords.map(record => {
-                const time = record.completion_time ? formatRecordTime(record.completion_time) : ''
-                const date = formatRecordDate(record.achieved_at ?? record.created_at)
-                const meta = [time, date].filter(Boolean).join(' · ')
+        {recordsOpen && (
+          <div className="demonlist-modal-overlay" onClick={() => setRecordsOpen(false)}>
+            <div
+              className="demonlist-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-label={`Récords del clan de ${level.name}`}
+              onClick={event => event.stopPropagation()}
+            >
+              <div className="demonlist-modal-head">
+                <div className="demonlist-modal-title">
+                  <span className="demonlist-modal-position">#{level.position}</span>
+                  <h3>{level.name}</h3>
+                  <span className="demonlist-modal-count">
+                    Récords del clan {recordsLoading ? '' : `(${detailRecords.length})`}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className="demonlist-modal-close"
+                  onClick={() => setRecordsOpen(false)}
+                  aria-label="Cerrar"
+                  title="Cerrar"
+                >
+                  ✕
+                </button>
+              </div>
+              <div className="demonlist-modal-body">
+                {recordsLoading ? (
+                  <p className="demonlist-records-hint">Cargando récords del clan...</p>
+                ) : recordsError ? (
+                  <p className="demonlist-records-hint demonlist-records-hint-error">
+                    No se pudieron cargar los récords del clan.
+                  </p>
+                ) : sortedRecords.length === 0 ? (
+                  <p className="demonlist-records-hint">
+                    Ningún miembro del clan ha completado este nivel.
+                  </p>
+                ) : (
+                  <ul className="demonlist-records-list">
+                    {sortedRecords.map(record => {
+                      const time = record.completion_time ? formatRecordTime(record.completion_time) : ''
+                      const date = formatRecordDate(record.achieved_at ?? record.created_at)
+                      const meta = [time, date].filter(Boolean).join(' · ')
 
-                return (
-                  <li key={record.id} className="demonlist-record">
-                    <div className="demonlist-record-main">
-                      <a
-                        className="demonlist-record-user"
-                        href={aredlUserUrl(record.submitted_by.id)}
-                        target="_blank"
-                        rel="noreferrer"
-                        title={`Ver el perfil de ${record.submitted_by.global_name || record.submitted_by.username} en la AREDL`}
-                      >
-                        {record.submitted_by.global_name || record.submitted_by.username}
-                      </a>
-                      {meta && <span className="demonlist-record-meta">{meta}</span>}
-                    </div>
-                    <div className="demonlist-record-actions">
-                      {record.mobile && (
-                        <span className="demonlist-record-tag" title="Móvil" aria-label="Móvil">
-                          {MOBILE_SYMBOL}
-                        </span>
-                      )}
-                      {record.video_url && !record.hide_video && (
-                        <a
-                          className="demonlist-record-link"
-                          href={record.video_url}
-                          target="_blank"
-                          rel="noreferrer"
-                          title="Vídeo"
-                          aria-label="Vídeo"
-                        >
-                          {VIDEO_SYMBOL}
-                        </a>
-                      )}
-                    </div>
-                  </li>
-                )
-              })}
-            </ul>
-          )}
-        </div>
+                      return (
+                        <li key={record.id} className="demonlist-record">
+                          <div className="demonlist-record-main">
+                            <a
+                              className="demonlist-record-user"
+                              href={aredlUserUrl(record.submitted_by.id)}
+                              target="_blank"
+                              rel="noreferrer"
+                              title={`Ver el perfil de ${record.submitted_by.global_name || record.submitted_by.username} en la AREDL`}
+                            >
+                              {record.submitted_by.global_name || record.submitted_by.username}
+                            </a>
+                            {meta && <span className="demonlist-record-meta">{meta}</span>}
+                          </div>
+                          <div className="demonlist-record-actions">
+                            {record.mobile && (
+                              <span className="demonlist-record-tag" title="Móvil" aria-label="Móvil">
+                                {MOBILE_SYMBOL}
+                              </span>
+                            )}
+                            {record.video_url && !record.hide_video && (
+                              <a
+                                className="demonlist-record-link"
+                                href={record.video_url}
+                                target="_blank"
+                                rel="noreferrer"
+                                title="Vídeo"
+                                aria-label="Vídeo"
+                              >
+                                {VIDEO_SYMBOL}
+                              </a>
+                            )}
+                          </div>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     )
   }
