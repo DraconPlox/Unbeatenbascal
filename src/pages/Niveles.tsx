@@ -414,6 +414,7 @@ export function Niveles() {
       verification => verification.video_url && !verification.hide_video,
     )?.video_url ?? null
     const videoEmbed = verificationVideo ? youtubeEmbedUrl(verificationVideo) : null
+    const hasClanRecords = detailRecords.length > 0
     const sortedRecords = [...detailRecords].sort((a, b) => {
       const dateA = new Date(a.achieved_at ?? a.created_at).getTime()
       const dateB = new Date(b.achieved_at ?? b.created_at).getTime()
@@ -441,8 +442,9 @@ export function Niveles() {
             type="button"
             className="demonlist-records-toggle"
             onClick={() => setRecordsOpen(true)}
-            title="Ver récords del clan"
-            aria-label="Ver récords del clan"
+            disabled={!hasClanRecords}
+            title={hasClanRecords ? 'Ver récords del clan' : 'Sin récords del clan'}
+            aria-label={hasClanRecords ? 'Ver récords del clan' : 'Sin récords del clan'}
           >
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"></path>
