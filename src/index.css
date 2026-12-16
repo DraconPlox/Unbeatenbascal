@@ -603,6 +603,50 @@
     color: white;
   }
 
+  /* Sin récords: el botón se queda en pantalla pero apagado y sin reaccionar. */
+  .demonlist-records-toggle:disabled {
+    background-color: transparent;
+    border-color: var(--color-dark-border);
+    color: var(--color-dark-text-muted);
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+
+  .demonlist-records-toggle:disabled:hover,
+  .demonlist-records-toggle:disabled:focus-visible {
+    background-color: transparent;
+    border-color: var(--color-dark-border);
+    color: var(--color-dark-text-muted);
+  }
+
+  /* Level ID: clic para copiar al portapapeles. */
+  .demonlist-level-id {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin: 0.25rem 0 1rem;
+    padding: 0.2rem 0.6rem;
+    border: 1px solid var(--color-dark-border);
+    border-radius: 999px;
+    background-color: var(--color-dark-bg);
+    color: var(--color-dark-text-muted);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.8rem;
+    cursor: pointer;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  }
+
+  .demonlist-level-id:hover,
+  .demonlist-level-id:focus-visible {
+    border-color: var(--color-dark-primary);
+    color: var(--color-dark-text);
+  }
+
+  .demonlist-level-id.is-copied {
+    border-color: #22c55e;
+    color: #22c55e;
+  }
+
   /* La descripción nunca desborda la ficha: se recorta con scroll propio. */
   .demonlist-description {
     margin: 0;

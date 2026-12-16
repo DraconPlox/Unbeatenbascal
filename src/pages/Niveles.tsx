@@ -141,6 +141,8 @@ export function Niveles() {
   const [showFilters, setShowFilters] = useState(false)
   // Popup con los récords del clan del nivel abierto.
   const [recordsOpen, setRecordsOpen] = useState(false)
+  // Confirmación visual breve al copiar el Level ID al portapapeles.
+  const [levelIdCopied, setLevelIdCopied] = useState(false)
 
   // Número de récords del clan por nivel, con clave `${list}:${level.id}`.
   // Sale del perfil de clan que carga ClanProvider al abrir la aplicación.
@@ -400,6 +402,25 @@ export function Niveles() {
     )
   }
 
+  // Copia el Level ID al portapapeles y muestra "¡Copiado!" unos instantes.
+  const copyLevelId = async (levelId: string | number) => {
+    try {
+      await navigator.clipboard.writeText(String(levelId))
+    } catch {
+      // Sin portapapeles asíncrono (contexto no seguro): copia clásica de respaldo.
+      const area = document.createElement('textarea')
+      area.value = String(levelId)
+      area.style.position = 'fixed'
+      area.style.opacity = '0'
+      document.body.appendChild(area)
+      area.select()
+      document.execCommand('copy')
+      area.remove()
+    }
+    setLevelIdCopied(true)
+    window.setTimeout(() => setLevelIdCopied(false), 1800)
+  }
+
   const renderDetail = (level: Level) => {
     const list = listKeyForMode(mode)
     const detailKey = `${list}:${level.id}`
@@ -452,9 +473,25 @@ export function Niveles() {
             </svg>
           </button>
         </div>
-        <p style={{ color: 'var(--color-dark-text-muted)', fontSize: '0.85rem', margin: '0.25rem 0 1rem' }}>
-          Level ID: {level.level_id}
-        </p>
+        <button
+          type="button"
+          className={`demonlist-level-id${levelIdCopied ? ' is-copied' : ''}`}
+          onClick={() => void copyLevelId(level.level_id)}
+          title={levelIdCopied ? '¡Copiado!' : `Copiar el Level ID ${level.level_id}`}
+          aria-label={levelIdCopied ? 'Level ID copiado' : `Copiar Level ID ${level.level_id}`}
+        >
+          <span>{levelIdCopied ? '¡Copiado!' : `Level ID: ${level.level_id}`}</span>
+          {levelIdCopied ? (
+            <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M20 6L9 17l-5-5"></path>
+            </svg>
+          ) : (
+            <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <rect x="9" y="9" width="13" height="13" rx="2"></rect>
+              <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+            </svg>
+          )}
+        </button>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '0.75rem' }}>
           {renderStat('Puntos', formatPoints(level.points))}
